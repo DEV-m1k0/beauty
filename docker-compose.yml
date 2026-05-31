@@ -1,0 +1,96 @@
+# docker-compose.yml — патч для self-contained сборки.
+# При первом старте контейнер ollama-warmup сам подтянет модель qwen2.5:3b
+# (нужен интернет на первом запуске; дальше всё уже в локальном volume).
+
+version: '3.9'
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: '-1'
+    volumes:
+    - ollama-models:/root/.ollama
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - ollama list >/dev/null 2>&1 || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+  ollama-warmup:
+    image: ollama/ollama:latest
+    container_name: ollama-warmup
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint:
+    - /bin/sh
+    - -c
+    command:
+    - ollama list 2>/dev/null | grep -q 'qwen2.5:3b' || (echo '[warmup] подтягиваю
+      модель qwen2.5:3b (может занять 5-10 минут на первом запуске)…' && ollama pull
+      qwen2.5:3b) && echo '[warmup] qwen2.5:3b готова, делаю прогрев…' && ollama run
+      qwen2.5:3b 'hi' >/dev/null 2>&1 || true && echo '[warmup] готов'
+    restart: 'no'
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: salon
+    ports:
+    - 5433:5432
+    volumes:
+    - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - pg_isready -U postgres
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  backend:
+    image: salon-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+    - 8001:8000
+    command: "sh -c \"\n  alembic upgrade head &&\n  (python -m app.db.seed_demo ||\
+      \ echo 'WARN: seed_demo failed (continuing)') &&\n  uvicorn app.main:app --host\
+      \ 0.0.0.0 --port 8000 --reload\n\"\n"
+    env_file:
+    - ./backend/.env
+    environment:
+    - AI_BASE_URL=${AI_BASE_URL:-http://ollama:11434/v1/chat/completions}
+    - AI_API_KEY=${AI_API_KEY:-}
+    - AI_MODEL=${AI_MODEL:-qwen2.5:3b}
+    - AI_TIMEOUT=${AI_TIMEOUT:-240}
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    volumes:
+    - ./backend:/app
+  frontend:
+    image: salon-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api/v1}
+    restart: unless-stopped
+    ports:
+    - 8080:80
+    depends_on:
+    - backend
+volumes:
+  postgres_data: null
+  ollama-models: null
