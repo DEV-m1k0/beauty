@@ -56,7 +56,7 @@ async def ai_advisor(
         exp = getattr(m, "experience_years", None)
         exp_part = f", опыт {exp} лет" if exp else ""
         full_name = (
-            f"{m.user.first_name or ''} {m.user.last_name or ''}".strip()
+            (m.user.full_name or "").strip() or f"мастер #{m.id}"
             if getattr(m, "user", None)
             else f"мастер #{m.id}"
         )
