@@ -2,7 +2,6 @@
 # При первом старте контейнер ollama-warmup сам подтянет модель qwen2.5:3b
 # (нужен интернет на первом запуске; дальше всё уже в локальном volume).
 
-version: '3.9'
 services:
   ollama:
     image: ollama/ollama:latest
@@ -44,7 +43,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: salon
     ports:
-    - 5433:5432
+    - "127.0.0.1:5433:5432"
     volumes:
     - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -61,7 +60,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     ports:
-    - 8001:8000
+    - "127.0.0.1:8001:8000"
     command: "sh -c \"\n  alembic upgrade head &&\n  (python -m app.db.seed_demo ||\
       \ echo 'WARN: seed_demo failed (continuing)') &&\n  uvicorn app.main:app --host\
       \ 0.0.0.0 --port 8000 --reload\n\"\n"
@@ -88,7 +87,7 @@ services:
         VITE_API_URL: ${VITE_API_URL:-/api/v1}
     restart: unless-stopped
     ports:
-    - 8080:80
+    - "80:80"
     depends_on:
     - backend
 volumes:
